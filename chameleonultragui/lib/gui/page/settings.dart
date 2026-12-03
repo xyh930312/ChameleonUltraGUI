@@ -15,6 +15,7 @@ import 'package:file_picker/file_picker.dart';
 import 'dart:convert';
 import 'dart:io';
 import 'package:chameleonultragui/gui/component/qrcode_viewer.dart';
+import 'package:chameleonultragui/gui/component/mcp_remote_card.dart';
 import 'package:crypto/crypto.dart';
 import 'package:chameleonultragui/gui/menu/dialogs/qr/import.dart';
 import 'package:chameleonultragui/gui/menu/pages/changelog_view.dart';
@@ -82,6 +83,13 @@ class SettingsMainPageState extends State<SettingsMainPage> {
           child: Column(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
+              const SizedBox(height: 10),
+              // Remote MCP access (Cloudflare quick tunnel)
+              if (!kIsWeb && Platform.isAndroid)
+                const Padding(
+                  padding: EdgeInsets.symmetric(horizontal: 12),
+                  child: McpRemoteCard(),
+                ),
               const SizedBox(height: 10),
               Text(localizations.sidebar_expansion,
                   style: const TextStyle(fontWeight: FontWeight.bold)),

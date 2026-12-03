@@ -55,6 +55,17 @@ android {
         }
     }
 
+    // cloudflared is a static Go ELF shipped as libcloudflared.so in jniLibs.
+    // It must reach nativeLibraryDir unmodified and executable: never strip it,
+    // and extract it on install (legacy packaging) so exec() works on Android 10+.
+    packagingOptions {
+        jniLibs {
+            useLegacyPackaging = true
+            excludes += []
+        }
+        doNotStrip "**/libcloudflared.so"
+    }
+
     externalNativeBuild {
         cmake {
             path "../../src/CMakeLists.txt"
