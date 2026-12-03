@@ -102,8 +102,12 @@ class McpServer {
   void _handleSse(HttpRequest req) {
     final resp = req.response;
     resp.headers.contentType = ContentType('text', 'event-stream', charset: 'utf-8');
-    resp.headers.add('Cache-Control', 'no-cache');
+    resp.headers.add('Cache-Control', 'no-cache, no-transform');
     resp.headers.add('Connection', 'keep-alive');
+    // Tell reverse proxies (nginx / Cloudflare Tunnel) not to buffer the stream,
+    // otherwise the first `endpoint` event is held back until the connection
+    // closes and clients time out waiting for it.
+    resp.headers.add('X-Accel-Buffering', 'no');
     resp.bufferOutput = false;
 
     final sessionId = 's${++_sessionCounter}';
@@ -113,6 +117,10 @@ class McpServer {
     resp.writeln('event: endpoint');
     resp.writeln('data: /messages?sessionId=$sessionId');
     resp.writeln();
+    // Force the headers + first event onto the wire immediately. Dart's
+    // HttpClientResponse flushes on first write when bufferOutput is false,
+    // but an explicit flush removes any doubt for streaming proxies.
+    resp.flush();
 
     // Keepalive so the connection survives proxies; a failed write means the
     // client disconnected, so we drop the session.
