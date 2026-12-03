@@ -10,9 +10,9 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:chameleonultragui/bridge/chameleon.dart';
+import 'package:chameleonultragui/mcp/mcp_tools.dart';
 
 typedef CommunicatorGetter = ChameleonCommunicator? Function();
 typedef ConnectionGetter = bool Function();
@@ -237,203 +237,27 @@ class McpServer {
   // ---------------------------------------------------------------------------
   // Tools
   // ---------------------------------------------------------------------------
-  List<Map<String, dynamic>> _toolsList() => [
-        _tool('get_connection_status', 'Check whether a Chameleon device is connected', {}),
-        _tool('get_device_info', 'Get firmware version, device type (Ultra/Lite), chip ID and BLE address', {}),
-        _tool('get_battery', 'Get battery voltage, percent and condition', {}),
-        _tool('get_active_slot', 'Get the currently active slot index (0-7)', {}),
-        _tool('get_slot_types', 'Get the card type configured for each of the 8 slots', {}),
-        _tool('get_enabled_slots', 'Get the list of enabled slots', {}),
-        _tool('get_slot_tag_names', 'Get the custom names of cards in each slot', {}),
-        _tool('set_active_slot', 'Activate a slot (0-7) to emulate its card', {
-          'slot': _num('Slot index 0-7', 0),
-        }),
-        _tool('get_reader_mode', 'Check if the device is in reader mode (vs emulator mode)', {}),
-        _tool('set_reader_mode', 'Switch device between reader and emulator mode', {
-          'reader_mode': _bool('true for reader mode, false for emulator mode'),
-        }),
-        _tool('scan_tag', 'Scan a 14.43a HF tag and return UID/ATQA/SAK/ATS', {}),
-        _tool('read_em410x', 'Read an EM410X LF tag and return its ID', {}),
-        _tool('get_emulator_id', 'Get the EM410X ID currently emulated', {}),
-        _tool('set_emulator_id', 'Set the EM410X ID to emulate (hex string, e.g. deadbeef)', {
-          'hex': _str('Hex ID bytes'),
-        }),
-        _tool('get_mf1_emulator_settings', 'Get Mifare Classic emulator settings', {}),
-        _tool('get_mf1_emulator_block', 'Read Mifare Classic emulator block data', {
-          'start_block': _num('Starting block', 0),
-          'block_count': _num('Number of blocks', 1),
-        }),
-        _tool('get_mf1_anticoll', 'Get the Mifare Classic anti-collision data', {}),
-      ];
+  // ---- Full tool surface delegated to generated mcp_tools.dart -----------
+  List<Map<String, dynamic>> _toolsList() => McpTools.instance.list();
 
-  static Map<String, dynamic> _tool(String name, String desc, Map<String, dynamic> props) => {
-        'name': name,
-        'description': desc,
-        'inputSchema': {
-          'type': 'object',
-          'properties': props,
-          'required': props.keys.toList(),
-        },
-      };
-
-  static Map<String, dynamic> _num(String desc, int def) => {
-        'type': 'integer',
-        'description': desc,
-      };
-  static Map<String, dynamic> _bool(String desc) => {
-        'type': 'boolean',
-        'description': desc,
-      };
-  static Map<String, dynamic> _str(String desc) => {
-        'type': 'string',
-        'description': desc,
-      };
-
-  static Map<String, dynamic> _ok(Object data) => {
+  Future<Map<String, dynamic>> _callTool(String name, Map<String, dynamic> args) async {
+    if (name == 'get_connection_status') {
+      return {
         'content': [
-          {'type': 'text', 'text': data is String ? data : jsonEncode(data)}
+          {'type': 'text', 'text': '{"connected": ${_isConnected?.call() ?? false}}'}
         ],
         'isError': false,
       };
-  static Map<String, dynamic> _err(String message) => {
+    }
+    final comm = _getCommunicator?.call();
+    if (comm == null) {
+      return {
         'content': [
-          {'type': 'text', 'text': message}
+          {'type': 'text', 'text': 'No Chameleon device connected. Connect a device in the app first.'}
         ],
         'isError': true,
       };
-
-  static String _hex(List<int> bytes) =>
-      bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
-
-  static List<int> _fromHex(String s) {
-    final clean = s.replaceAll(RegExp(r'[^0-9a-fA-F]'), '');
-    final out = <int>[];
-    for (int i = 0; i + 1 < clean.length; i += 2) {
-      out.add(int.parse(clean.substring(i, i + 2), radix: 16));
     }
-    return out;
-  }
-
-  static int _intArg(Map<String, dynamic> args, String key, [int def = 0]) {
-    final v = args[key];
-    if (v is int) return v;
-    if (v is num) return v.toInt();
-    if (v is String) return int.tryParse(v) ?? def;
-    return def;
-  }
-
-  Future<Map<String, dynamic>> _callTool(String name, Map<String, dynamic> args) async {
-    final connected = _isConnected?.call() ?? false;
-    final comm = _getCommunicator?.call();
-    if (name == 'get_connection_status') {
-      return _ok({'connected': connected});
-    }
-    if (comm == null || !connected) {
-      return _err('No Chameleon device connected. Connect a device in the app first.');
-    }
-    try {
-      switch (name) {
-        case 'get_device_info':
-          final fw = await comm.getFirmwareVersion();
-          final type = await comm.getDeviceType();
-          String chip = '', ble = '';
-          try { chip = await comm.getDeviceChipID(); } catch (_) {}
-          try { ble = await comm.getDeviceBLEAddress(); } catch (_) {}
-          return _ok({
-            'device': type.toString().split('.').last,
-            'firmware': fw.version,
-            'legacy_protocol': fw.legacyProtocol,
-            'chip_id': chip,
-            'ble_address': ble,
-          });
-        case 'get_battery':
-          final b = await comm.getBatteryCharge();
-          return _ok({
-            'percent': b.percent,
-            'voltage': b.voltage,
-            'condition': b.condition?.toString().split('.').last ?? 'unknown',
-          });
-        case 'get_active_slot':
-          return _ok({'slot': await comm.getActiveSlot()});
-        case 'get_slot_types':
-          final types = await comm.getSlotTagTypes();
-          return _ok({
-            'slots': [
-              for (int i = 0; i < types.length; i++)
-                {'slot': i, 'hf': types[i].hf.toString().split('.').last, 'lf': types[i].lf.toString().split('.').last}
-            ]
-          });
-        case 'get_enabled_slots':
-          final slots = await comm.getEnabledSlots();
-          return _ok({
-            'slots': [
-              for (int i = 0; i < slots.length; i++)
-                {'slot': i, 'hf': slots[i].hf, 'lf': slots[i].lf}
-            ]
-          });
-        case 'get_slot_tag_names':
-          final names = await comm.getSlotTagNames();
-          return _ok({
-            'names': [
-              for (int i = 0; i < names.length; i++)
-                {'slot': i, 'hf': names[i].hf, 'lf': names[i].lf}
-            ]
-          });
-        case 'set_active_slot':
-          final slot = _intArg(args, 'slot');
-          if (slot < 0 || slot > 7) return _err('slot must be 0-7');
-          await comm.activateSlot(slot);
-          return _ok({'activated_slot': slot});
-        case 'get_reader_mode':
-          return _ok({'reader_mode': await comm.isReaderDeviceMode()});
-        case 'set_reader_mode':
-          final rm = args['reader_mode'] == true || args['reader_mode'] == 'true';
-          await comm.setReaderDeviceMode(rm);
-          return _ok({'reader_mode': rm});
-        case 'scan_tag':
-          final card = await comm.scan14443aTag();
-          if (card == null) return _ok({'tag': null});
-          return _ok({
-            'tag': {
-              'uid': _hex(card.uid),
-              'atqa': _hex(card.atqa),
-              'sak': card.sak,
-              'ats': _hex(card.ats),
-            }
-          });
-        case 'read_em410x':
-          final card = await comm.readEM410X();
-          return _ok({'hex': card == null ? null : _hex(card.uid)});
-        case 'get_emulator_id':
-          return _ok({'hex': _hex(await comm.getEM410XEmulatorID())});
-        case 'set_emulator_id':
-          final hex = args['hex'] as String? ?? '';
-          final bytes = _fromHex(hex);
-          if (bytes.isEmpty) return _err('hex must contain at least one byte');
-          await comm.setEM410XEmulatorID(Uint8List.fromList(bytes));
-          return _ok({'set': true, 'hex': _hex(bytes)});
-        case 'get_mf1_emulator_settings':
-          final s = await comm.getMf1EmulatorSettings();
-          return _ok({
-            'detection_enabled': s.isDetectionEnabled,
-            'gen1a': s.isGen1a,
-            'gen2': s.isGen2,
-            'anti_coll': s.isAntiColl,
-            'write_mode': s.writeMode.toString().split('.').last,
-          });
-        case 'get_mf1_emulator_block':
-          final start = _intArg(args, 'start_block', 0);
-          final count = _intArg(args, 'block_count', 1);
-          final data = await comm.mf1GetEmulatorBlock(start, count);
-          return _ok({'hex': _hex(data)});
-        case 'get_mf1_anticoll':
-          final card = await comm.mf1GetAntiCollData();
-          return _ok({'uid': _hex(card.uid), 'atqa': _hex(card.atqa), 'sak': card.sak});
-        default:
-          return _err('Unknown tool: $name');
-      }
-    } catch (e) {
-      return _err('Tool $name failed: $e');
-    }
+    return McpTools.instance.call(name, args, comm);
   }
 }
