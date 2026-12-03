@@ -39,6 +39,7 @@ import 'package:logger/logger.dart';
 
 import 'package:chameleonultragui/plugins/store.dart';
 import 'package:chameleonultragui/sync/sync_service.dart';
+import 'package:chameleonultragui/mcp/mcp_server.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -75,7 +76,14 @@ class ChameleonGUI extends StatelessWidget {
 
 class ChameleonGUIState extends ChangeNotifier {
   final SharedPreferencesProvider sharedPreferencesProvider;
-  ChameleonGUIState(this.sharedPreferencesProvider);
+  ChameleonGUIState(this.sharedPreferencesProvider) {
+    // Start the embedded MCP server. It reads the current communicator through
+    // callbacks, so it always reflects live connect/disconnect state.
+    McpServer.instance.start(
+      getCommunicator: () => communicator,
+      isConnected: () => connector?.connected ?? false,
+    );
+  }
 
   SharedPreferencesProvider? _sharedPreferencesProvider;
   Logger? log; // Logger
