@@ -184,6 +184,32 @@ class _McpRemoteCardState extends State<McpRemoteCard> {
                   const SizedBox(height: 8),
                   Text(tunnel.error!,
                       style: const TextStyle(fontSize: 11, color: Colors.red)),
+                  if (tunnel.log.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Container(
+                      width: double.infinity,
+                      constraints: const BoxConstraints(maxHeight: 140),
+                      padding: const EdgeInsets.all(8),
+                      decoration: BoxDecoration(
+                        color: Colors.black87,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: SingleChildScrollView(
+                        child: Text(
+                          tunnel.log,
+                          style: const TextStyle(
+                              fontSize: 10,
+                              fontFamily: 'monospace',
+                              color: Colors.greenAccent),
+                        ),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => _copy(tunnel.log),
+                      icon: const Icon(Icons.copy, size: 14),
+                      label: const Text('复制日志'),
+                    ),
+                  ],
                 ],
                 const SizedBox(height: 6),
                 InkWell(

@@ -40,6 +40,8 @@ class TunnelService extends ChangeNotifier {
   String get log => _log;
   bool get isRunning => _state == TunnelState.running;
   bool get isBusy => _state == TunnelState.starting;
+  int _retryCount = 0;
+  static const int _maxRetries = 3;
 
   Future<String> _nativePath(String method) async {
     try {
@@ -49,8 +51,9 @@ class TunnelService extends ChangeNotifier {
     }
   }
 
-  Future<void> start({int port = 8788}) async {
+  Future<void> start({int port = 8788, bool isRetry = false}) async {
     if (_process != null) return;
+    if (!isRetry) _retryCount = 0;
     _setState(TunnelState.starting);
     _error = null;
     _url = null;
@@ -110,14 +113,37 @@ class TunnelService extends ChangeNotifier {
           .transform(splitter)
           .listen(consume);
 
-      _process!.exitCode.then((code) {
+      _process!.exitCode.then((code) async {
         _outSub?.cancel();
         _errSub?.cancel();
         _outSub = null;
         _errSub = null;
         _process = null;
         _url = null;
-        _error ??= 'cloudflared exited with code $code';
+
+        // 429 = Cloudflare rate-limited quick tunnel provisioning. Retry with
+        // backoff instead of giving up -- it is usually transient.
+        if (_log.contains('429') && _retryCount < _maxRetries) {
+          _retryCount++;
+          _error = 'Cloudflare 限流(429)，${_retryCount * 3}秒后重试…';
+          _setState(TunnelState.starting);
+          await Future.delayed(Duration(seconds: _retryCount * 3));
+          if (_state == TunnelState.starting) {
+            start(port: port, isRetry: true);
+          }
+          return;
+        }
+
+        // Prefer the last meaningful log line over a bare exit code.
+        final lines = _log
+            .split('\n')
+            .where((l) => l.trim().isNotEmpty)
+            .toList();
+        _error = lines.isNotEmpty
+            ? (lines.last.length > 160
+                ? lines.last.substring(0, 160)
+                : lines.last)
+            : 'cloudflared exited with code $code';
         _setState(TunnelState.error);
       });
     } catch (e) {
