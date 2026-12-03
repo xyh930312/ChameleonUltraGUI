@@ -70,15 +70,44 @@ class TunnelService extends ChangeNotifier {
 
       // cloudflared wants a writable HOME for its cache; app private dir works.
       final writable = filesDir.isNotEmpty ? filesDir : '/data/local/tmp';
+
+      // The bundled cloudflared is patched to read its DNS config from our own
+      // app-private file instead of Android's /etc/resolv.conf (which points at
+      // ::1/netd and is unreachable from a normal app sandbox). Write a real
+      // public-resolver config there so SRV/edge discovery succeeds.
+      final resolvPath = '/data/data/io.chameleon.ultra/files/resolv.conf';
+      try {
+        await File(resolvPath).writeAsString(
+          'nameserver 223.5.5.5\n'
+          'nameserver 119.29.29.29\n'
+          'nameserver 1.1.1.1\n'
+          'options timeout:2 attempts:3\n',
+        );
+      } catch (_) {
+        // If the hardcoded path differs on this device, fall back to filesDir.
+        try {
+          await File('$writable/resolv.conf').writeAsString(
+            'nameserver 223.5.5.5\nnameserver 119.29.29.29\n',
+          );
+        } catch (_) {}
+      }
+
       final env = <String, String>{
         'HOME': writable,
         'TMPDIR': writable,
         'PATH': '/system/bin:/usr/bin:/bin',
       };
 
+      // --protocol http2 avoids QUIC/UDP edge dialing, which is often blocked
+      // or times out on mobile networks and in restricted environments.
       _process = await Process.start(
         exe,
-        ['tunnel', '--no-autoupdate', '--url', 'http://127.0.0.1:$port'],
+        [
+          'tunnel',
+          '--no-autoupdate',
+          '--protocol', 'http2',
+          '--url', 'http://127.0.0.1:$port',
+        ],
         environment: env,
         workingDirectory: writable,
       );
